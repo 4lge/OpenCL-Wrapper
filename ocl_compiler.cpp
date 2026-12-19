@@ -29,10 +29,10 @@
 #endif
 
 
-// 🎯 DIE GLOBALE SPEICHER-VARIABLE FÜR DIE LIBRARAY
+// the global storage variable for the library
 static std::string global_math_library_code = "\n";
 
-// 🎯 HIER WIRD DIE DATEI DYNAMISCH AUSGEGEBEN
+// the file is output dynamically here
 inline std::string get_opencl_c_code() { 
     return global_math_library_code; 
 }
@@ -41,7 +41,7 @@ inline std::string get_opencl_c_code() {
 #include "src/opencl.hpp"
 
 void print_usage() {
-  std::cout << "Verwendung: ocl_compiler [-k <kernel_path>] -i <kernel.cl> -c <cache_base_dir> "
+  std::cout << "Usage: ocl_compiler [-k <kernel_path>] -i <kernel.cl> -c <cache_base_dir> "
             << "-p <platform_idx> -d <device_idx> [-P <platform_name>] [-D <device_name>] "
             << "[-l <library_file.cl>] [-f] [-o <options>] [-v]" << std::endl;
 }
@@ -53,7 +53,6 @@ int main(int argc, char* argv[]) {
     std::string library_file_path = ""; 
     std::string build_opts = ""; 
     
-    // 🚀 HIER SIND DEINE NEUEN STRATEGISCHEN TUNNEL-ARGUMENTE:
     std::string rcpp_platform_name = "";
     std::string rcpp_device_name = "";
 
@@ -61,7 +60,7 @@ int main(int argc, char* argv[]) {
     int device_idx = 0;
     bool force_float = false; 
 
-    // 🎯 Der CLI-Parser fängt alle Argumente blockfrei ab
+    // The CLI parser intercepts all arguments in a non-blocking manner
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if ((arg == "-i" || arg == "--input") && i + 1 < argc) input_path = argv[++i];
@@ -71,15 +70,11 @@ int main(int argc, char* argv[]) {
         else if ((arg == "-l" || arg == "--library") && i + 1 < argc) library_file_path = argv[++i]; 
         else if ((arg == "-k" || arg == "--kernel-dir") && i + 1 < argc) kernel_dir = argv[++i];
         else if ((arg == "-o" || arg == "--options") && i + 1 < argc) build_opts = argv[++i]; 
-        
-        // 🔥 ERWEITERUNG: Rcpp Tunnel-Eingänge abfangen!
         else if ((arg == "-P" || arg == "--platform-name") && i + 1 < argc) rcpp_platform_name = argv[++i];
         else if ((arg == "-D" || arg == "--device-name") && i + 1 < argc) rcpp_device_name = argv[++i];
-        
         else if (arg == "-f" || arg == "--force-float") force_float = true; 
         else if (arg == "-v" || arg == "--verbose") {
             get_opencl_print_enabled() = true; 
-            //std::cout << "🔍 [ocl_compiler] Maximaler Verbose-Modus via CLI aktiviert!" << std::endl;
         }
         else if ((arg == "-h" || arg == "--help")) print_usage();
     }
@@ -93,7 +88,6 @@ int main(int argc, char* argv[]) {
     std::string kernel_dir_path  = kernel_dir;  
     std::string kernel_path_final = "";
 
-    // 🚀 STRIKTE PFAD-WEICHE FÜR DEN KERNEL IN C++
     bool starts_with_dot = (kernel_file_name.rfind("./", 0) == 0 || kernel_file_name.rfind(".\\", 0) == 0);
 
     if (starts_with_dot) {
@@ -101,7 +95,7 @@ int main(int argc, char* argv[]) {
         if (test_file.good()) {
             kernel_path_final = kernel_file_name;
         } else {
-            std::cerr << "💥 [ocl_compiler] Explizit angeforderte lokale Kernel-Datei nicht gefunden: " << kernel_file_name << std::endl;
+            std::cerr << "[ocl_compiler] Explicitly requested local kernel file not found: " << kernel_file_name << std::endl;
             _exit(1);
         }
     } else {
@@ -114,17 +108,16 @@ int main(int argc, char* argv[]) {
             if (package_file.good()) {
                 kernel_path_final = fallback_path;
             } else {
-                std::cerr << "💥 [ocl_compiler] Kernel-Datei weder lokal noch unter " << fallback_path << " gefunden!" << std::endl;
+                std::cerr << "[ocl_compiler] Kernel file not found locally or at " << fallback_path << "!" << std::endl;
                 _exit(1);
             }
         }
     }
 
-    //std::cout << "🎯 ocl_compiler nutzt Kernel-Quelle: " << kernel_path_final << std::endl;
 
     std::ifstream kernel_file(kernel_path_final);
     if (!kernel_file.good()) {
-        std::cerr << "Fehler: Kernel-Datei konnte nicht geoeffnet werden: " << kernel_path_final << "\n";
+        std::cerr << "Error: Could not open kernel file: " << kernel_path_final << "\n";
         return(1);
     }
     std::stringstream str_stream;
@@ -140,12 +133,12 @@ int main(int argc, char* argv[]) {
             global_math_library_code = lib_stream.str() + "\n";
             lib_file.close();
         } else {
-            std::cerr << "⚠️ Warnung: Math-Library '" << library_file_path << "' konnte nicht geoeffnet werden! Fahre ohne fort.\n";
+            std::cerr << " Warning: Math-Library '" << library_file_path << "' could not be opened! Continue without.\n";
         }
     }
 
     // =========================================================================
-    // 🎯 OS- UND ARCH-LABELS
+    // OS ​​AND ARCH LABELS
     // =========================================================================
     std::string os_label = "unknown";
     std::string arch_label = "x86_64";
@@ -182,7 +175,7 @@ int main(int argc, char* argv[]) {
        filename += "_mt";
     }
 
-    // 🎯 ÄUẞERE VARIABLEN: Für den Scope sichtbar herausgezogen
+    //  EXTERNAL VARIABLES: Visible to the scope
     cl::Device device;
     cl::Program cl_program;
     std::string output_path = "";
@@ -190,7 +183,7 @@ int main(int argc, char* argv[]) {
         std::vector<cl::Platform> platforms;
         cl::Platform::get(&platforms);
         if (platform_idx >= (int)platforms.size()) {
-            std::cerr << "Fehler: Plattform-Index " << platform_idx << " existiert nicht.\n";
+            std::cerr << "Error: Platform index " << platform_idx << " does not exist.\n";
             return(1);
         }
         cl::Platform platform = platforms[platform_idx];
@@ -198,7 +191,7 @@ int main(int argc, char* argv[]) {
         std::vector<cl::Device> devices;
         platform.getDevices(CL_DEVICE_TYPE_ALL, &devices);
         if (device_idx >= (int)devices.size()) {
-            std::cerr << "Fehler: Device-Index " << device_idx << " existiert nicht.\n";
+            std::cerr << "Error: Device index " << device_idx << " does not exist.\n";
             return(1);
         }
         device = devices[device_idx];
@@ -207,12 +200,12 @@ int main(int argc, char* argv[]) {
         cl_int err = 0;
         cl::CommandQueue queue(context, device, 0, &err);
 
-        // 🎯 1. STRATEGISCHE PFAD-DECISION:
-        // Haben wir explizite Namen aus Rcpp diktiert bekommen? Wenn ja, nutzen wir sie bitscharf!
+        // 1. STRATEGIC PATH DECISION:
+        // Did we have explicit names dictated from Rcpp? If so, let's use them!
         std::string final_platform_folder = rcpp_platform_name.empty() ? clean_str(platform.getInfo<CL_PLATFORM_NAME>()) : rcpp_platform_name;
         std::string final_device_folder   = rcpp_device_name.empty()   ? clean_str(device.getInfo<CL_DEVICE_NAME>())   : rcpp_device_name;
 
-        // Hier entsteht der absolut synchrone Zielpfad
+        // This is where the target path is created
         output_path = cache_base + "/" + os_label + "/" + 
                       final_platform_folder + "/" + 
                       final_device_folder + "/" + 
@@ -226,19 +219,17 @@ int main(int argc, char* argv[]) {
         bool is_cpu = (device.getInfo<CL_DEVICE_TYPE>() == CL_DEVICE_TYPE_CPU);
 
         // =========================================================================
-        // 🚀 DER PROAKTIVE AMD-GPU SONDERWEG (Jetzt 100% gekoppelt an Rcpp!)
+        // the proactive amd-gpu special path (now 100% coupled to rcpp!)
         // =========================================================================
         if (is_amd && !is_cpu) {
-            //std::cout << "🏎️ [ocl_compiler] AMD GPU erkannt (Ordner-Target: " << final_device_folder << ")!" << std::endl;
-            //std::cout << "🛡️ Schalte proaktiv auf den AMD-Clang-Offline-Tunnel um..." << std::endl;
 
-            // 🚀 AUTOMATISCHER ORDNER-ERZEUGER (Verhindert 'No such file or directory')
+            // AUTOMATIC FOLDER CREATE (Prevents 'No such file or directory')
             size_t final_slash = output_path.find_last_of("/\\");
             if (final_slash != std::string::npos) {
                 std::string target_dir = output_path.substr(0, final_slash);
 #ifdef _WIN32
-                // Windows-kompatibles Erstellen von Ordnern (cmd.exe schluckt kein -p)
-                // Wir ersetzen Slashes durch Backslashes für den System-Aufruf
+                // Windows-compatible creation of folders (cmd.exe does not accept -p)
+                // We replace slashes with backslashes for the system call
                 std::replace(target_dir.begin(), target_dir.end(), '/', '\\');
                 std::string mkdir_cmd = "if not exist \"" + target_dir + "\" mkdir \"" + target_dir + "\"";
 #else
@@ -248,7 +239,7 @@ int main(int argc, char* argv[]) {
                 (void)r1; // Silences GCC warn_unused_result
              }
 
-            // Vollständigen OpenCL-C Quelltext im RAM emulieren
+            // Emulate complete OpenCL-C source code in RAM
             std::string tmp_cl_source = cache_base + "/amd_temp_jit.cl";
             std::ofstream tmp_out(tmp_cl_source);
             
@@ -261,50 +252,45 @@ int main(int argc, char* argv[]) {
                     << global_math_library_code << "\n" << core_kernel;
             tmp_out.close();
 
-            // Kommandozeile für das native AMD-Compiler-Frontend (Target wird aus Rcpp-Vorgabe gefüttert!)
+            // Command line for the native AMD compiler frontend (Target is fed from Rcpp specification!)
             std::string clang_cmd = "/opt/rocm/llvm/bin/clang -x cl -cl-std=CL2.0 " 
                                     "-Xclang -finclude-default-header " 
                                     "-target amdgcn-amd-amdhsa -mcpu=" + final_device_folder + 
                                     " " + build_opts + " " + tmp_cl_source + " -o " + output_path;
-
-            //std::cout << "🔄 [BACKEND-EXEC] " << clang_cmd << std::endl;
             
             int exit_code = std::system(clang_cmd.c_str());
-            std::remove(tmp_cl_source.c_str()); // Temporäre Quelltext-Leiche löschen
+            std::remove(tmp_cl_source.c_str()); // Delete temporary source code corpse
 
             if (exit_code == 0) {
-                //std::cout << "🎉 [ocl_compiler] Proaktiver AMD-Clang-Build erfolgreich!" << std::endl;
-                //std::cout << "SUCCESS" << std::endl << std::flush;
                 _exit(0); 
             } else {
-                std::cerr << "💥 Fehler: Proaktiver AMD-Clang-Build fehlgeschlagen mit Code: " << exit_code << std::endl;
+                std::cerr << "Error: Proactive AMD clang build failed with code: " << exit_code << std::endl;
                 return(1);
             }
         }
 
         // =========================================================================
-        // STANDARD-PFAD (Für Nvidia, Intel GPU, Intel CPU und AMD CPU via PoCL)
+        // STANDARD PATH (For Nvidia, Intel GPU, Intel CPU and AMD CPU via PoCL)
         // =========================================================================
         Device physx_device(context(), device(), queue());
 
  
         if (force_float) {
-          //std::cout << "🏎️ [ocl_compiler] Zwinge Device-Info in den FLOAT-Modus (-f aktiv)!" << std::endl;
           physx_device.info.is_fp64_capable = 0; 
         } 
     
         physx_device.set_kernel_source(core_kernel);
 
 
-                // =====================================================================
-        // 🚀 VERPACKTER COMPILER-AUFRUF GEGEN ABBRÜCHE
-        // =====================================================================
+        // ======================================================================
+        // WRAPPED COMPILER CALL AGAINST ABORTS
+        // ======================================================================
         try {
             physx_device.compile_kernel(build_opts, false);
         } 
         catch (const std::exception &e) {
-            std::cerr << "⚠️ [ocl_compiler] Exception waehrend compile_kernel: " << e.what() << "\n";
-            // Trotz Absturz: Versuche sofort das Log aus dem Treiber zu pressen!
+            std::cerr << "[ocl_compiler] Exception during compile_kernel: " << e.what() << "\n";
+            // Despite the crash: Try to press the log out of the driver immediately!
             cl_program = physx_device.get_cl_program();
             if (device() != nullptr) {
                 size_t log_size = 0;
@@ -318,27 +304,27 @@ int main(int argc, char* argv[]) {
                     std::cerr.flush();
                 }
             }
-            _exit(1); // Beende kontrolliert, damit R die Pipes ausliest!
+            _exit(1); // Exit in a controlled manner so that R reads the pipes!
         }
 
         cl_program = physx_device.get_cl_program();
 
         cl_program = physx_device.get_cl_program();
 
-        // 📢 JETZT DIREKT: Log auslesen, solange das Device und Programm noch im Scope leben!
+        //  NOW DIRECTLY: Read out the log while the device and program are still in scope!
         if (device() != nullptr) {
             try {
                 std::string build_log = cl_program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(device);
-                // Wenn das Log nicht komplett leer ist, sofort auf std::cerr rauswerfen
+                // If the log is not completely empty, immediately throw it out to std::cerr
                 if (!build_log.empty() && build_log != "\n") {
                     std::cerr << "\n=================== NATIVE OPENCL COMPILER LOG ===================\n"
                               << build_log
                               << "==================================================================\n\n";
-                    std::clog.flush(); // Erzwinge ungepuffertes Schreiben auf OS-Ebene
+                    std::clog.flush(); // Force unbuffered writes at the OS level
                     std::cerr.flush();
                 }
             } catch (...) {
-                // Fallback über rohe C-API, falls die C++ Wrapper-Klasse zickt
+                // Fallback via raw C API if the C++ wrapper class bugs
                 size_t log_size = 0;
                 clGetProgramBuildInfo(cl_program(), device(), CL_PROGRAM_BUILD_LOG, 0, NULL, &log_size);
                 if (log_size > 0) {
@@ -352,7 +338,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Falls wir nicht im AMD Sonderweg waren, stellen wir sicher, dass Ordner existieren
+        // If we weren't in the AMD special route, let's make sure folders exist
         size_t final_slash = output_path.find_last_of("/\\");
         if (final_slash != std::string::npos) {
             std::string target_dir = output_path.substr(0, final_slash);
@@ -378,10 +364,10 @@ int main(int argc, char* argv[]) {
             #if defined(OPENCLEAR_R_BUILD)
               return(0); 
             #else
-              _exit(0); // Jetzt sicher, da das Log oben bereits über std::cerr.flush() rausgepresst wurde!
+              _exit(0); // Safe now, since the log above has already been squeezed out via std::cerr.flush()!
             #endif
         } else {
-            std::cerr << "Fehler: Keine gueltigen OpenCL-Binaries vom Treiber zurueckgegeben.\n" << std::flush;
+            std::cerr << "Error: No valid OpenCL binaries returned from driver.\n" << std::flush;
             return(1);
         }
     }
@@ -393,8 +379,8 @@ int main(int argc, char* argv[]) {
                 std::cerr << build_log << "\n";
             } 
             catch (const cl::Error &log_err) {
-                std::cerr << "💥 Fehler beim Abrufen des Logs über den C++ Wrapper: " << log_err.what() << "\n";
-                std::cerr << "Versuche rohe C-API Abfrage...\n";
+                std::cerr << "Error retrieving log via C++ wrapper: " << log_err.what() << "\n";
+                std::cerr << "Trying raw C API query...\n";
                 
                 size_t log_size = 0;
                 clGetProgramBuildInfo(cl_program(), device(), CL_PROGRAM_BUILD_LOG, 0, NULL, &log_size);

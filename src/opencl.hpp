@@ -1,4 +1,15 @@
 #pragma once
+/**
+ * @file opencl.hpp
+ * @brief C++ host-device wrapper for OpenCL execution in OpenCLeaR.
+ *
+ * Adapted from ProjectPhysX/OpenCL-Wrapper with CRAN-compliant output routing,
+ * dynamic FP32/FP64 `real` precision switching, Windows WDDM handle wrapping,
+ * and persistent binary caching (`.cl_cache`).
+ *
+ * @defgroup cpp_api C++ Host-Device API (Rcpp Interface)
+ * @brief Classes available inside `oclFunction()` Rcpp interface snippets (`*device`, `Memory<real>`, `Kernel`).
+ */
 
 #include <new>
 #include <future>
@@ -31,7 +42,7 @@
 //#endif
 
 // =============================================================================
-// 🛡️ CRAN-SCHUTZWALL: Deaktiviert Deprecated-Warnungen für die Khronos-Header
+// 🛡️ fix CRAN notes: Disables deprecated warnings for the Khronos headers
 // =============================================================================
 #if defined(__GNUC__) || defined(__clang__)
   #pragma GCC diagnostic push
@@ -108,8 +119,8 @@ string("'-----------------------------------------------------------------------
     sudo ldconfig -f /etc/ld.so.conf.d/libintelopenclexp.conf
     sudo rm -r ~/cpurt
 
-    )"+string("\0933[33m")+R"(.-----------------------------------------------------------------------------.
-    | CPU Option 2: PoCL                                                          |
+    )"+string("\033[33m")+R"(.-----------------------------------------------------------------------------.
+     | CPU Option 2: PoCL                                                          |
     '-----------------------------------------------------------------------------'
     sudo apt update && sudo apt upgrade -y
     sudo apt install -y g++ git make ocl-icd-libopencl1 ocl-icd-opencl-dev pocl-opencl-icd
@@ -117,29 +128,46 @@ string("'-----------------------------------------------------------------------
     )"+string("\033[0m");
 #endif // Linux
 
+/**
+ * @ingroup cpp_api
+ * @brief Hardware metadata and capability flags for an OpenCL device.
+ */
 struct Device_Info {
-  cl::Device cl_device; // OpenCL device
-  cl::Context cl_context; // multiple devices in the same context can communicate buffers
-  uint id = 0u; // unique device ID assigned by get_devices()
-  int platform_idx = 0u;
-  int device_idx = 0u;
-  string name="", vendor=""; // device name, vendor
-  string driver_version="", opencl_c_version=""; // device driver version, device OpenCL C version ("1.0", "1.1", "1.2", "2.0", "2.1", "2.2", "3.0")
-  uint memory = 0u; // global memory in MB
-  uint memory_used = 0u; // track global memory usage in MB
-  uint global_cache=0u, local_cache=0u; // global cache in KB, local cache in KB
-  uint max_global_buffer=0u, max_constant_buffer=0u; // maximum global buffer size in MB, maximum constant buffer size in KB
-  uint compute_units = 0u; // compute units (CUs) can contain multiple cores depending on the microarchitecture
-  uint clock_frequency = 0u; // in MHz
-  bool is_cpu=false, is_gpu=false, uses_ram=false;
-  uint is_fp64_capable=0u, is_fp32_capable=0u, is_fp16_capable=0u, is_int64_capable=0u, is_int32_capable=0u, is_int16_capable=0u, is_int8_capable=0u, is_dp4a_capable=0u;
-  uint cores = 0u; // for CPUs, compute_units is the number of threads (twice the number of cores with hyperthreading)
-  float tflops = 0.0f; // estimated device FP32 floating point performance in TeraFLOPs/s
-  uint intel_compute_capability = 0u; // compute capability for Intel GPUs, for example intel_compute_capability=2000100 means compute capability 20.001.00
-  uint nvidia_compute_capability = 0u; // compute capability for Nvidia GPUs, for example nvidia_compute_capability=61 means compute capability 6.1
-  bool patch_intel_gpu_above_4gb = false; // memory allocations greater than 4GB need to be specifically enabled on Intel GPUs
-  bool patch_nvidia_fp16 = false; // Nvidia Pascal and newer GPUs with driver>=520.00 don't report cl_khr_fp16, but do support basic FP16 arithmetic
-  bool patch_legacy_gpu_fma = false; // some old GPUs have terrible fma performance, so replace with a*b+c
+  cl::Device cl_device;           ///< Underlying Khronos OpenCL device handle.
+  cl::Context cl_context;         ///< OpenCL context associated with this device.
+  uint id = 0u;                   ///< Unique global device ID assigned by `get_devices()`.
+  int platform_idx = 0;           ///< Zero-based OpenCL platform index.
+  int device_idx = 0;             ///< Zero-based device index within the platform.
+  string name = "";               ///< Device model name (board name on AMD GPUs).
+  string vendor = "";             ///< Hardware vendor name.
+  string driver_version = "";     ///< Installed OpenCL driver version string.
+  string opencl_c_version = "";   ///< Highest supported OpenCL C version (e.g. `"1.2"`, `"3.0"`).
+  uint memory = 0u;               ///< Total global device memory (VRAM/RAM) in MB.
+  uint memory_used = 0u;          ///< Currently allocated device memory tracked by `Memory` in MB.
+  uint global_cache = 0u;         ///< Global memory cache size in KB.
+  uint local_cache = 0u;          ///< Local (shared) workgroup memory size in KB.
+  uint max_global_buffer = 0u;    ///< Maximum single global buffer allocation size in MB.
+  uint max_constant_buffer = 0u;  ///< Maximum constant buffer size in KB.
+  uint compute_units = 0u;        ///< Number of compute units (SMs / EUs / CUs).
+  uint clock_frequency = 0u;      ///< Maximum core clock frequency in MHz.
+  bool is_cpu = false;            ///< `true` if the device is a CPU.
+  bool is_gpu = false;            ///< `true` if the device is a GPU.
+  bool uses_ram = false;          ///< `true` if device shares host RAM (CPU or integrated GPU).
+  uint is_fp64_capable = 0u;      ///< Non-zero if double-precision (`double` / `real`) is supported.
+  uint is_fp32_capable = 0u;      ///< Native FP32 vector width.
+  uint is_fp16_capable = 0u;      ///< Non-zero if half-precision (`half`) is supported.
+  uint is_int64_capable = 0u;     ///< Native 64-bit integer vector width.
+  uint is_int32_capable = 0u;     ///< Native 32-bit integer vector width.
+  uint is_int16_capable = 0u;     ///< Native 16-bit integer vector width.
+  uint is_int8_capable = 0u;      ///< Native 8-bit integer vector width.
+  uint is_dp4a_capable = 0u;      ///< Non-zero if 4x8-bit packed integer dot product is supported.
+  uint cores = 0u;                ///< Estimated physical compute cores.
+  float tflops = 0.0f;            ///< Estimated peak FP32 performance in TFLOPs/s.
+  uint intel_compute_capability = 0u;  ///< Encoded Intel GPU IP version (`major*100000 + minor*100 + rev`).
+  uint nvidia_compute_capability = 0u; ///< Encoded NVIDIA Compute Capability (`major*10 + minor`, e.g. `89`).
+  bool patch_intel_gpu_above_4gb = false; ///< Enables `>4 GB` allocations on Intel GPUs.
+  bool patch_nvidia_fp16 = false;         ///< Enables FP16 arithmetic on NVIDIA Pascal+ GPUs.
+  bool patch_legacy_gpu_fma = false;      ///< Replaces slow `fma(a,b,c)` with `a*b+c` on legacy GPUs.
   inline Device_Info(const cl::Device& cl_device, const cl::Context& cl_context, const uint id) {
     this->cl_device = cl_device; // see https://www.khronos.org/registry/OpenCL/sdk/1.2/docs/man/xhtml/clGetDeviceInfo.html
     this->cl_context = cl_context;
@@ -229,7 +257,7 @@ struct Device_Info {
     cores = to_uint((float)compute_units*cores_per_cu); // for CPUs, compute_units is the number of threads (twice the number of cores with hyperthreading)
     tflops = 1E-6f*(float)cores*(float)ipc*(float)clock_frequency; // estimated device floating point performance in TeraFLOPs/s
   }
-  /////
+  // dummy constructor
   inline Device_Info(const int dummy) {
     this->id = -1;
     name = trim("NULL device"); // device name
@@ -241,7 +269,6 @@ struct Device_Info {
       cores =0;
     tflops = 0.0;
   }
-  ///// END
   inline Device_Info() {}; // default constructor
 };
 
@@ -284,22 +311,22 @@ inline vector<Device_Info> get_devices(const bool print_info=true) { // returns 
     //cl::Context cl_context(cl_devices); // same cl::Context for all devices (allocates extra VRAM on all other unused Nvidia GPUs)
     for(uint j=0u; j<(uint)cl_devices.size(); j++) {
 #ifdef __APPLE__
-      // Ab macOS 11 Big Sur (Darwin Kernel Major >= 20) liefert OpenCL auf der CPU
-      // nur noch CVMS-Pointer-Binaries, die prozessübergreifend nicht ladbar sind.
+      // From macOS 11 Big Sur (Darwin Kernel Major >= 20) OpenCL delivers on Intel CPU
+      // only CVMS pointer binaries that cannot be loaded across processes.
       if (cl_devices[j].getInfo<CL_DEVICE_TYPE>() == CL_DEVICE_TYPE_CPU) {
         struct utsname sysinfo;
         if (uname(&sysinfo) == 0) {
           int darwin_major = std::atoi(sysinfo.release);
           if (darwin_major >= 20) { // Darwin 20 = macOS 11.0 Big Sur
-            continue;
+            continue;               // skip this
           }
         }
       }
 #endif	    
       cl::Context cl_context(cl_devices[j]); // separate cl::Context for each device
       Device_Info info(cl_devices[j], cl_context, id++);
-      info.platform_idx = (int)i; // 🚀 Echter Plattform-Treiber-Index
-      info.device_idx = (int)j;   // 🚀 Echter Device-Treiber-Index
+      info.platform_idx = (int)i; // real platform driver index
+      info.device_idx = (int)j;   // real device driver index
       devices.push_back(info);      
     }
   }
@@ -362,26 +389,33 @@ inline Device_Info select_device_with_id(const uint id, const vector<Device_Info
   }
 }
 
+/**
+ * @ingroup cpp_api
+ * @brief Manages an active OpenCL device, command queue, and compiled program.
+ *
+ * Passed as pointer `device` (dereferenced as `*device`) into every Rcpp interface function.
+ */
 class Device {
 private:
-  cl::Program cl_program;
-  cl::CommandQueue cl_queue;
-  bool exists_ = false;
-  string c_code;
-  string kernel_code;
-  string compiled_code;
-  string kernel_file;
-  string kernel_name;
-  string kernel_path;
-  string binary_cache_path;
-  int platform_idx = 0;
-  int device_idx = 0;
-  string compiler_path;
-  string compiler_binary;
-  string math_library_path;
-  bool kernel_loaded = false;
-  bool kernel_compiled = false;
-  string build_options_ = "";
+  cl::Program cl_program;         ///< Compiled OpenCL program object for the active kernel.
+  cl::CommandQueue cl_queue;      ///< Command queue used to enqueue buffers and kernels.
+  bool exists_ = false;           ///< `true` once the device context and queue are bound.
+  string c_code;                  ///< Injected OpenCL C helper/math library source code.
+  string kernel_code;             ///< Raw OpenCL C kernel source code loaded from file or string.
+  string compiled_code;           ///< Full concatenated source (capabilities + math lib + kernel).
+  string kernel_file;             ///< Full path to the active `.cl` kernel source file.
+  string kernel_name;             ///< Filename or identifier of the loaded kernel (`"STDIN"` for inline strings).
+  string kernel_path;             ///< Base directory containing `.cl` kernel files.
+  string binary_cache_path;       ///< Target path for the cached `.bin` artifact under `.cl_cache/`.
+  int platform_idx = 0;           ///< Zero-based OpenCL platform index passed to `ocl_compiler`.
+  int device_idx = 0;             ///< Zero-based device index within the platform passed to `ocl_compiler`.
+  string compiler_path;           ///< Directory containing the standalone `ocl_compiler` binary.
+  string compiler_binary;         ///< Executable name (`"ocl_compiler"` on Unix, `"ocl_compiler.exe"` on Windows).
+  string math_library_path;       ///< Path to the injected math library file (e.g. `libkernel.cl` or concatenated bundle).
+  bool kernel_loaded = false;     ///< `true` if kernel source code has been loaded into memory.
+  bool kernel_compiled = false;   ///< `true` if the OpenCL program binary is built and ready to execute.
+  string build_options_ = "";     ///< Extra OpenCL compiler flags (e.g. `"-D USE_FAST_RNG"`).
+
 
     inline string enable_device_capabilities() const { 
       cl::Platform plat(info.cl_device.getInfo<CL_DEVICE_PLATFORM>());
@@ -403,15 +437,15 @@ private:
       string(info.is_dp4a_capable==0u       ? "\n #undef __opencl_c_integer_dot_product_input_4x8bit\n #undef __opencl_c_integer_dot_product_input_4x8bit_packed" : "")+ 
       "\n #define cl_workgroup_size "+to_string(WORKGROUP_SIZE)+"u";
 
-      // 🛡️ REINE EXPLICIT-MAKRO-WELT FÜR AMD
+      // pure explicit macro setup for amd
       if (is_amd) {
           if (info.is_fp64_capable) {
             header += "\n";
           }
-          // Für AMD injizieren wir keine Pragmas! Alle Erweiterungen werden weggelassen.
+          // We don't inject pragmas for AMD! All extensions are omitted.
       } else {
           // ===================================================================
-          // STANDARD-PFAD FÜR NVIDIA / INTEL (Nutzt die klassischen Extensions)
+          // STANDARD PATH FOR NVIDIA / INTEL (Uses the classic extensions)
           // ===================================================================
           if (info.is_fp64_capable) {
               header += "\n #ifdef cl_khr_fp64";
@@ -431,51 +465,55 @@ private:
   }
 
 public:
+  /** @brief Returns `true` if the OpenCL device context and queue are initialized. */
   inline bool exists() const { return this->exists_; }
   inline void exists(bool state) { this->exists_ = state; }
+  /** @brief Returns the global OpenCL device index (`0`-based). */
   inline int device_index() const { return this->info.id; }
   inline void device_index(int id) { this->info.id = id; }
+  /** @brief Returns the device index within its OpenCL platform. */
   inline int device_id() const { return this->device_idx; }
   inline void device_id(int id) { this->device_idx = id; }
+  /** @brief Returns the OpenCL platform index. */
   inline int platform_id() const { return this->platform_idx; }
   inline void platform_id(int id) { this->platform_idx = id; }
 
-  // 🚀 DER NATIVE HARDWARE-TRANSFORMATOR (Nutzt Placement New)
+  // the native hardware initializer (Uses Placement New)
   inline void initialize_hardware(const Device_Info& info) {
-    // 1. Falls das Gerät schon aktiv war, rufen wir den Destruktor auf,
-    // um alte Kontext- und Queue-Ressourcen der vorherigen Karte sauber freizugeben.
+    // 1. If the device was already active, we call the destructor,
+    // to cleanly release old context and queue resources from the previous map.
     if (this->exists()) {
       this->~Device();
     }
 
-    // 2. ⚡ PLACEMENT NEW: Wir führen Ihren großen, originalen Konstruktor
-    // haargenau auf der Speicheradresse von "this" (dem globalen Singleton) neu aus!
+    // 2. We carry your large, original constructor
+    // exactly at the memory address of "this" (the global singleton)!
     new (this) Device(info);
 
-    // 3. Cache-Flags für das neue Gerät sicher zurücksetzen
+    // 3. Safely reset cache flags for the new device
     this->kernel_compiled = false;
     this->c_code = "";
   }
   Device_Info info;
+  /** @brief Constructs an active `Device` from a discovered `Device_Info` descriptor. */
   inline Device(const Device_Info& info, const string& opencl_c_code=get_opencl_c_code()) {
     auto t_start = std::chrono::high_resolution_clock::now();
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 0. Eintritt in C-API-Konstruktor..." << std::endl << std::flush;
     
     print_device_info(info);
     this->info = info;
     this->c_code = "";
 #ifdef _WIN32
-    // Zwingt den NVIDIA-Treiber unter Windows im R-Thread zu strikt synchronem
-    // In-Order-Verhalten, wodurch der asynchrone Kernel-Lock physikalisch unmöglich wird!
+    // Forces the NVIDIA driver to be strictly synchronous on Windows in the R thread
+    // In-order behavior, making asynchronous kernel lock physically impossible!
     cl_int err = CL_SUCCESS;
     cl_command_queue_properties properties = CL_QUEUE_PROFILING_ENABLE;
     this->cl_queue = cl::CommandQueue(info.cl_context, info.cl_device,properties, &err ); // queue to push commands for the device
-    // Optionale Sicherheitsprüfung (falls gewünscht)
+    // Optional security check (if desired)
     if (err != CL_SUCCESS) {
-      print_error("Fehler beim Erstellen der synchronen CommandQueue unter Windows: " + to_string((int)err));
+      print_error("Error creating synchronous CommandQueue on Windows: " + to_string((int)err));
     }
 #else
-    // Linux und macOS nutzen weiterhin das Standard-Verhalten
+    // Linux and macOS continue to use the standard behavior
     this->cl_queue = cl::CommandQueue(info.cl_context, info.cl_device); // queue to push commands for the device
 #endif
     this->platform_idx = info.platform_idx;
@@ -488,42 +526,12 @@ public:
 #else
     this->compiler_binary = "ocl_compiler"; 
 #endif
-
-    auto t_base = std::chrono::high_resolution_clock::now();
-    double d_base = std::chrono::duration<double>(t_base - t_start).count();
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 1. Basismember gesetzt | Schritt: " << d_base << "s | Gesamt: " << d_base << "s" << std::endl << std::flush;
-    
- 
-    // this->compile_kernel();
-    /*
-      cl::Program::Sources cl_source;
-      const string kernel_code = enable_device_capabilities()+"\n"+opencl_c_code;
-      cl_source.push_back({ kernel_code.c_str(), kernel_code.length() });
-      this->cl_program = cl::Program(info.cl_context, cl_source);
-      const string build_options = "-cl-std=CL"+info.opencl_c_version+" -cl-finite-math-only -cl-no-signed-zeros -cl-mad-enable"+(info.patch_intel_gpu_above_4gb ? " -cl-intel-greater-than-4GB-buffer-required" : "");
-      #ifndef LOG
-      int error = cl_program.build({ info.cl_device }, (build_options+" -w").c_str()); // compile OpenCL C code, disable warnings
-      if(error) print_warning(cl_program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(info.cl_device)); // print build log
-      #else // LOG, generate logfile for OpenCL code compilation
-      int error = cl_program.build({ info.cl_device }, build_options.c_str()); // compile OpenCL C code
-      const string log = cl_program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(info.cl_device);
-      write_file("bin/kernel.log", log); // save build log
-      if((uint)log.length()>2u) print_warning(log); // print build log
-      #endif // LOG
-      if(error) print_error("OpenCL C code compilation failed with error code "+to_string(error)+". Make sure there are no errors in kernel.cpp.");
-      else print_info("OpenCL C code successfully compiled.");
-      #ifdef PTX // generate assembly (ptx) file for OpenCL code
-      write_file("bin/kernel.ptx", (char*)&cl_program.getInfo<CL_PROGRAM_BINARIES>()[0][0]); // save binary (ptx file)
-      #endif // PTX
-    */
-
     this->exists(true);
   }
 
-  // 🚀 DER DEFINITIVE WINDOWS- & LINUX-RETTUNGSTRACK FÜR DEINEN FORK (MIT HIGHSPEED-TIMING):
+  /** @brief Wraps pre-created raw C OpenCL handles (`cl_context`, `cl_device_id`, `cl_command_queue`) without retaining them. */
   inline Device(cl_context ext_context, cl_device_id ext_device, cl_command_queue ext_queue, int idx = 0, int p_idx = 0, int d_idx = 0) {
     auto t_start = std::chrono::high_resolution_clock::now();
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 1. Eintritt in C-API-Konstruktor..." << std::endl << std::flush;
 
     this->exists_ = true;
     this->c_code = "";
@@ -542,41 +550,37 @@ public:
 
     auto t_base = std::chrono::high_resolution_clock::now();
     double d_base = std::chrono::duration<double>(t_base - t_start).count();
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 2. Basismember gesetzt | Schritt: " << d_base << "s | Gesamt: " << d_base << "s" << std::endl << std::flush;
     
-    // 🎯 VOR DEM KRITISCHEN TREIBER-WRAPPING DIE PIPES LEERFEGEN
+    // empty pipes before critical driver wrapping
 #ifdef OPENCLEAR_R_BUILD
-    // CRAN-konformes Leeren des R-Ausgabe-Puffers
+    // CRAN-compliant flushing of the R output buffer
     Rcpp::Rcout << std::flush;
     Rcpp::Rcerr << std::flush;
 #else
-    // Der originale Windows/Standalone-Pfad bleibt unangetastet
+    // The original Windows/Standalone path remains untouched
     #if defined(_WIN32)
         std::cout << std::flush; std::cerr << std::flush;
         fflush(stdout); fflush(stderr);
     #endif
 #endif
-    // 🚀 NUR WRAPPEN, WENN TATSÄCHLICH EINE QUEUE ÜBERGEBEN WURDE:
+    //  ONLY WRAP IF A CUE HAS ACTUALLY BEEN PASSED:
     if (ext_queue != NULL) {
 #ifdef _WIN32
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 3a. Windows: Starte cl::CommandQueue(ext_queue, false)..." << std::endl << std::flush;
     this->cl_queue = cl::CommandQueue(ext_queue, false);
 #else
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 3b. Linux: Starte cl::CommandQueue(ext_queue, true)..." << std::endl << std::flush;
     this->cl_queue = cl::CommandQueue(ext_queue, true);
 #endif
     } else {
-        // Falls NULL übergeben wurde, initialisieren wir ein leeres, stummes Objekt,
-        // damit die Member-Variable im RAM sauber definiert bleibt!
+        // If NULL was passed, we initialize an empty, silent object,
+        // so that the member variable remains cleanly defined in RAM!
         this->cl_queue = cl::CommandQueue(); 
     }
     auto t_queue = std::chrono::high_resolution_clock::now();
     double d_queue = std::chrono::duration<double>(t_queue - t_base).count();
     double g_queue = std::chrono::duration<double>(t_queue - t_start).count();
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 4. CommandQueue gewrappt | Schritt: " << d_queue << "s | Gesamt: " << g_queue << "s" << std::endl << std::flush;
 
-    // 🎯 DER NVIDIA-LINUX-GURT: Wir verpacken die rohen Handles explizit mit 'false' (do not retain)!
-    // Das macht das anschließende Kopieren auf das Klassen-Member absolut crash-sicher.
+    // THE NVIDIA LINUX FIX: We explicitly wrap the raw handles with 'false' (do not retain)!
+    // This makes the subsequent copying to the class member absolutely crash-proof.
     this->info.cl_context = cl::Context(ext_context, false);
     this->info.cl_device  = cl::Device(ext_device, false);
 
@@ -586,7 +590,7 @@ try {
         this->info.vendor = trim(this->info.cl_device.getInfo<CL_DEVICE_VENDOR>());
         this->info.driver_version = trim(this->info.cl_device.getInfo<CL_DRIVER_VERSION>());
         
-        // Exakte FP64-Weiche auslesen (Verhindert den Iris Xe JIT-Crash!)
+        // Read out the exact FP64 switch (prevents the Iris Xe JIT crash!)
         std::string ext = this->info.cl_device.getInfo<CL_DEVICE_EXTENSIONS>();
         this->info.is_fp64_capable = (uint)this->info.cl_device.getInfo<CL_DEVICE_NATIVE_VECTOR_WIDTH_DOUBLE>() * 
                                      (uint)(contains(ext, "cl_khr_fp64") || contains(ext, "cl_amd_fp64"));
@@ -608,8 +612,8 @@ try {
       this->info.clock_frequency = 1000u;
       this->info.is_fp64_capable = true;
     }
-     // =========================================================================
-    // 🧮 ORIGINALE CORES/TFLOPs LOGIK (FÜR WINDOWS-BRÜCKE ADAPTIERT)
+    // =========================================================================
+    //  ORIGINAL CORES/TFLOPs LOGIC (ADAPTED FOR WINDOWS BRIDGE)
     // =========================================================================
     {
         cl_uint vendor_id = 0;
@@ -618,7 +622,7 @@ try {
         float cores_per_cu = 1.0f;
         uint ipc = 2u; // Standard Instruction Per Clock Fallback
         
-        // Lokale Kopien für Modifikationen aus der originalen Heuristik
+        // Local copies for modifications from the original heuristic
         uint compute_units = this->info.compute_units;
         std::string name = this->info.name;
         std::string vendor = this->info.vendor;
@@ -635,7 +639,7 @@ try {
             if(amd_ipc_4) ipc = 4u;
             cores_per_cu = is_gpu ? 64.0f : 0.5f;
             
-            // AMD Board-Name abfragen falls Extension vorhanden
+            // Query AMD board name if extension is available
             std::string amd_device_name;
             try {
               char board_name[256] = {0};
@@ -681,8 +685,8 @@ try {
         }
 
         // 🛡️ INTEL CPU DRIVER FIX
-        // Wenn der Intel CPU Treiber 0 MHz zurückgibt, weichen wir auf einen stabilen Standard-Takt aus,
-        // damit die TFLOPs-Berechnung nicht 0 ergibt.
+        // If the Intel CPU driver returns 0 MHz, we switch to a stable standard clock,
+        // so that the TFLOPs calculation does not result in 0.
         uint clock_freq = this->info.clock_frequency;
         if (clock_freq == 0u && is_cpu) {
             clock_freq = 3000u; // 3.0 GHz Heuristik-Fallback für Berechnungen
@@ -695,9 +699,8 @@ try {
     auto t_end = std::chrono::high_resolution_clock::now();
     double d_info = std::chrono::duration<double>(t_end - t_queue).count();
     double g_end = std::chrono::duration<double>(t_end - t_start).count();
-    //std::cerr << "      ⚡ [opencl.hpp] [TIMER] -> 5. Konstruktor erfolgreich beendet | Schritt: " << d_info << "s | Gesamt: " << g_end << "s\n" << std::endl << std::flush;
   }
-  // 🎯 DER DEFIINITIVE PLATTFORM-RETTER: In-Place Update ohne Kopier-Destruktor-Hölle!
+  // In-place update without copy destructor hell!
   inline void update_from_handles(cl_context ext_context, cl_device_id ext_device, cl_command_queue ext_queue = NULL, int idx = 0, int p_idx = 0, int d_idx = 0) {
     this->exists(true);
     this->c_code = "";
@@ -712,11 +715,11 @@ try {
     this->compiler_binary = "ocl_compiler"; 
 #endif
 
-    // Zuweisung der Kern-Wrapper (NVIDIA-sicher verpackt)
+    // Assignment of core wrappers (NVIDIA securely packaged)
     this->info.cl_context = cl::Context(ext_context, false); 
     this->info.cl_device  = cl::Device(ext_device, false);
 
-    // Queue-Schutzwall integrieren
+    // Integrate queue protection wall
     if (ext_queue != NULL && ext_queue != 0) {
 #ifdef _WIN32
         this->cl_queue = cl::CommandQueue(ext_queue, false);
@@ -760,24 +763,35 @@ try {
     this->c_code = "";
     this->kernel_compiled = false;
   } // default constructor
+  /** @brief Inserts an OpenCL command queue barrier synchronizing prior enqueued commands. */
   inline void barrier(const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) { cl_queue.enqueueBarrierWithWaitList(event_waitlist, event_returned); }
+  /** @brief Blocks the host thread until all queued commands on this device have completed. */
   inline void finish_queue() { cl_queue.finish(); }
+  /** @brief Returns the underlying Khronos `cl::Context`. */
   inline cl::Context get_cl_context() const { return info.cl_context; }
+  /** @brief Returns the compiled `cl::Program` for the active kernel. */
   inline cl::Program get_cl_program() const { return cl_program; }
+  /** @brief Returns the active `cl::CommandQueue`. */
   inline cl::CommandQueue get_cl_queue() const { return cl_queue; }
+  /** @brief Alias for `exists()`; returns `true` when the device is ready. */
   inline bool is_initialized() const { return exists_; }
+  /** @brief Sets the injected OpenCL C helper/math library source string. */
   inline void set_c_code(const string& c_code){
     this->c_code = c_code;
   }
+  /** @brief Returns the currently injected OpenCL C helper/math library source. */
   inline string get_c_code(){
     return this->c_code;
   }
+  /** @brief Returns the full concatenated OpenCL C source passed to the compiler. */
   inline string get_compiled_code(){
     return this->compiled_code;
   }
+  /** @brief Sets the raw OpenCL C kernel source string. */
   inline void set_kernel_code(const string& kernel_code){
     this->kernel_code = kernel_code;
   }
+  /** @brief Returns the currently loaded raw OpenCL C kernel source. */
   inline string get_kernel_code(){
     return this->kernel_code;
   }
@@ -799,15 +813,16 @@ try {
   inline string get_kernel_name(){
     return this->kernel_name;
   }
-  // 🎯 GETTER & SETTER FÜR DEINE MATHEMATISCHE ERWEITERUNG
+  /** @brief Sets the path to the `.cl` math library injected ahead of the kernel. */
   inline void set_math_library_path(const std::string& path) {
     this->math_library_path = path;
   }
 
+  /** @brief Returns the path of the active `.cl` math library. */
   inline std::string get_math_library_path() const {
     return this->math_library_path;
   }
-  // 🎯 DER NEUE CACHE-GETTER: Gibt den geschützten Binärpfad nach außen frei
+  /** @brief Returns the `.cl_cache/.../*.bin` path for the current device, precision, and RNG mode. */
   inline std::string get_binary_cache_path() const {
     return this->binary_cache_path;
   }
@@ -817,21 +832,23 @@ try {
   inline void set_compiler_binary(const std::string& binary) { this->compiler_binary = binary; }
   inline std::string get_compiler_binary() const { return this->compiler_binary; }
 
-inline void set_build_options(const std::string& opts) { this->build_options_ = opts; }
-inline std::string get_build_options() const { return this->build_options_; }
+  /** @brief Sets extra OpenCL compiler flags (e.g., `"-D USE_FAST_RNG"`). */
+  inline void set_build_options(const std::string& opts) { this->build_options_ = opts; }
+  inline std::string get_build_options() const { return this->build_options_; }
 
-  // 🚀 NEU: Ermöglicht das direkte Injizieren von Kernel-Code als RAM-String!
+  /** @brief Injects OpenCL C kernel source directly from an in-memory string (`kernel_name = "STDIN"`). */
   inline void set_kernel_source(const std::string& source_code) {
     this->kernel_code = source_code;
-    this->kernel_compiled = false; // Erzwingt, dass beim nächsten compile_kernel() frisch gebaut wird
+    this->kernel_compiled = false; // Forces the next compile_kernel() to be built fresh
     this->kernel_name="STDIN";
     this->kernel_path="";
     this->kernel_loaded=true;
   }
 
+  /** @brief Loads an OpenCL C `.cl` kernel file from `path/file` into memory. */
   inline void load_kernel(string path, string file, bool force_load = false){
     print_info("loading kernel from >"+path+"< / >"+file+"< over >"+this->kernel_name+"<\n");
-    // Wenn Pfad und Datei absolut identisch sind UND wir nicht zum Neuladen gezwungen werden -> ABBRECHEN!
+    // If the path and file are absolutely identical AND we are not forced to reload -> CANCEL!
     if (!force_load && this->kernel_compiled && this->kernel_path == path && this->kernel_file == file) {
       print_warning("kernel >"+this->kernel_name+"< already loaded: " + file +"\n");
       return;
@@ -852,9 +869,6 @@ inline std::string get_build_options() const { return this->build_options_; }
       this->kernel_file = target_file;
       string kernel_source = read_file(this->kernel_file);
 
-      // 🛡️ DER ABSOLUTE WINDOWS-SPEICHER-SCHUTZWALL:
-      // Wir zwingen den Windows-Nvidia-Treiber hart dazu, das String-Ende zu sehen!
-      // kernel_source += "\n\0";
 
       this->set_kernel_code(kernel_source);
       this->kernel_name=file;
@@ -867,7 +881,7 @@ inline std::string get_build_options() const { return this->build_options_; }
     }
 
   }
-  //
+  /** @brief JIT-compiles the loaded kernel in-process via `cl::Program::build` with automatic PoCL fallback. */
   inline void compile_kernel(std::string opt = "", bool force_recompile = false){
     auto t_start = std::chrono::high_resolution_clock::now();
 
@@ -893,8 +907,6 @@ inline std::string get_build_options() const { return this->build_options_; }
     this->cl_program = cl::Program(info.cl_context, cl_source);
 
     auto t_prog = std::chrono::high_resolution_clock::now();
-    //std::cout << "⏱️ [JIT-COMPILE-SUBPROFILE] 1. cl::Program aus Source erzeugt | Zeit: "
-    //          << std::chrono::duration<double>(t_prog - t_start).count() << "s" << std::endl << std::flush;
 
     string build_options = opt + " -cl-std=CL" + info.opencl_c_version;
 
@@ -915,11 +927,10 @@ inline std::string get_build_options() const { return this->build_options_; }
     auto t_build_start = std::chrono::high_resolution_clock::now();
 
 #ifdef _WIN32
-    //std::cout << "⏱️ [JIT-COMPILE-SUBPROFILE] 2. Starte asynchrones cl_program.build()..." << std::endl << std::flush;
 
     bool build_finished = false;
 
-    // 🛡️ C++20 EXPLIZIT & LEICHTGEWICHTIG: Nutzt den stabilen Zeiger über 'this'
+    //  C++20 EXPLICIT & LIGHTWEIGHT: Uses the stable pointer over 'this'
     std::thread t([this, final_options, &build_finished, &error]() {
       error = this->cl_program.build({ this->info.cl_device }, final_options.c_str());
       build_finished = true;
@@ -929,16 +940,15 @@ inline std::string get_build_options() const { return this->build_options_; }
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     
-    // 🛡️ DER ABSOLUTE RETTER: Löst den Thread geordnet auf, nachdem er fertig ist
+    // Dissolves the thread in an orderly manner after it is finished
     if (t.joinable()) {
       t.join();
     }
     
-    //std::cout << "⏱️ [JIT-COMPILE-SUBPROFILE] 3. cl_program.build() beendet. Erwische Windows-Scheduler..." << std::endl << std::flush;
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
 #else
-    //std::cout << "⏱️ [JIT-COMPILE-SUBPROFILE] 2. Starte natives cl_program.build()..." << std::endl << std::flush;
-    // 🎯 DYNAMISCHER FALLBACK FÜR DIE POCL-TREIBER-ANOMALIE
+;
+    // DYNAMIC FALLBACK FOR POCL DRIVER ANOMALY
     try {
       error = cl_program.build({ this->info.cl_device }, final_options.c_str());
     }
@@ -946,14 +956,13 @@ inline std::string get_build_options() const { return this->build_options_; }
       std::string error_log = "";
       try { error_log = cl_program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(info.cl_device); } catch(...) {}
 
-      // Wenn pocl wegen seiner eigenen CL3.0-Option meckert, zwingen wir ihn in einen leeren String!
+      // If pocl complains about its own CL3.0 option, we force it to an empty string!
       if (error_log.find("-cl-std=CL3.0") != std::string::npos || error_log.find("CL3.0") != std::string::npos) {
-          //std::cout << "⚠️ [POCL-BUG ERWISCHT] Defektes -cl-std=CL3.0 im Treiber erkannt! Starte leeren Notfall-Build..." << std::endl << std::flush;
           try {
-              // Ein leerer String zwingt pocl, seine internen Geister-Optionen zu verwerfen
+              // An empty string forces pocl to discard its internal ghost options
               error = cl_program.build({ this->info.cl_device }, "");
           } catch(...) {
-              error = -11; // Falls es immer noch crasht
+              error = -11; // If it still crashes
           }
       } else {
           println("\n=================== NATIVE OPENCL BUILD LOG (CATCH) ===================\n");
@@ -963,37 +972,32 @@ inline std::string get_build_options() const { return this->build_options_; }
       }
     }
     
-    // Sicherheitsprüfung nach dem Fallback-Versuch
+    // Security check after the fallback attempt
     if (error != 0) {
-        throw std::runtime_error("OpenCL Fatal Build Exception nach Fallback-Kompilierung.");
+        throw std::runtime_error("OpenCL Fatal Build Exception after fallback compilation.");
     }
 #endif
-    ////////////////
 
 
     auto t_build_end = std::chrono::high_resolution_clock::now();
-    //std::cout << "⏱️ [JIT-COMPILE-SUBPROFILE] 3. cl_program.build() beendet | Code: " << error
-    //          << " | Reine Build-Zeit: " << std::chrono::duration<double>(t_build_end - t_build_start).count() << "s" << std::endl << std::flush;
 
-    // 🎯 DER FEHLERFESTE ZWANG-DRUCKER FÜR DEINEN ORIGINAL-CODE
     std::string hardware_log = "";
     try {
       hardware_log = cl_program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(info.cl_device);
     } catch(...) {
-      hardware_log = "Konnte Build-Log nicht auslesen.";
+      hardware_log = "Couldn't read build log.";
     }
 
     if(error) {
       this->kernel_compiled = false;
 
-      // Wir werfen eine cl::Error, damit der catch-Block im ocl_compiler sie sauber fängt!
+      // We throw a cl::Error so that the catch block in the ocl_compiler catches it cleanly!
       throw std::runtime_error("OpenCL Fatal Build Exception");
     } else {
       print_info("OpenCL C code successfully compiled.");
       this->kernel_compiled = true;
 
     }
-    // 🚀 AUCH BEI SUCCESS DIREKT AUF STD::CERR AUSGEBEN (Für distance_matrix Sichtbarkeit!)
     println("\n=================== NATIVE OPENCL BUILD LOG (SUCCESS) ===================\n");
     println(hardware_log);
     println("\n=========================================================================\n\n");
@@ -1003,8 +1007,7 @@ inline std::string get_build_options() const { return this->build_options_; }
 #endif
   }
 
-  //
-
+  /** @brief Computes the platform-, device-, precision-, and RNG-specific `.cl_cache/` binary path. */
   void initialize_binary_cache_path() {
     std::vector<cl::Platform> platforms;
     cl::Platform::get(&platforms);
@@ -1052,8 +1055,6 @@ inline std::string get_build_options() const { return this->build_options_; }
     }
 
     std::string target_dir = "./.cl_cache/" + os_label + "/" + clean_str(platform_name) + "/" + clean_str(device_name);
-    // 🛡️ DER UNZERSTÖRBARE DOPPEL-TUNNEL:
-    // Die JIT-DLL weiss über das Makro ganz genau, in welchem Modus sie läuft!
 #if defined(FP64_MODE) && FP64_MODE == 0
     std::string clean_basename = base_filename + "_float";
 #else
@@ -1067,14 +1068,14 @@ inline std::string get_build_options() const { return this->build_options_; }
     this->binary_cache_path = target_dir + "/" + clean_basename + ".bin";
   }
 
-  // 🚀 Lädt einen vorkompilierten Binär-Kernel (PTX / SPIR-V / Intel Bin)
+  /** @brief Loads a precompiled device binary (`.bin`) into `cl_program` without invoking the JIT compiler. */
   inline void load_compiled_binary(const std::string& binary_path) {
     auto t0 = std::chrono::high_resolution_clock::now();
 
-    // 1. Datei einlesen
+    // 1. Read file
     std::ifstream file(binary_path, std::ios::binary | std::ios::ate);
     if (!file.good()) {
-      throw std::runtime_error("OpenCL Binary nicht gefunden: " + binary_path);
+      throw std::runtime_error("OpenCL Binary not found: " + binary_path);
     }
 
     size_t size = file.tellg();
@@ -1083,7 +1084,7 @@ inline std::string get_build_options() const { return this->build_options_; }
     file.read((char*)buffer.data(), size);
     file.close();
 
-    // 🔬 MATHEMATISCHER PRÜFSUMMEN-CHECK (Einfache, extrem schnelle Byte-Summe)
+    // mathematical checksum check (simple, extremely fast byte sum)
     unsigned long long byte_sum = 0;
     for (unsigned char b : buffer) {
       byte_sum += b;
@@ -1091,15 +1092,7 @@ inline std::string get_build_options() const { return this->build_options_; }
 
     auto t1 = std::chrono::high_resolution_clock::now();
 
-    // 🔬 DIAGNOSTISCHER HARDWARE-HANDLE-CHECK
-    //std::cout << "🔍 [DEBUG-STATE] Vor cl::Program:\n"
-    //          << "   -> Raw Context Handle: " << std::hex << (void*)(info.cl_context()) << "\n"
-    //          << "   -> Raw Device ID:      " << (void*)(info.cl_device()) << "\n"
-    //          << "   -> Mathematischer Byte-Hash: " << byte_sum << std::dec << " (" << size << " Bytes)\n"
-    //          << "⏱️ [BIN-LOAD-SUBPROFILE] Zeit fuer I/O: " << std::chrono::duration<double>(t1 - t0).count() << "s" << std::endl << std::flush;
-
-
-    // 2. Khronos-Vektoren vorbereiten
+    // 2. Prepare Khronos vectors
     cl::Program::Binaries binaries = { buffer };
     cl::vector<cl::Device> devices_vec = { this->info.cl_device };
     cl::vector<cl_int> binary_statuses;
@@ -1107,36 +1100,26 @@ inline std::string get_build_options() const { return this->build_options_; }
 
     auto t2 = std::chrono::high_resolution_clock::now();
 
-    // 3. Der eigentliche Erzeugungs-API-Call (Verdacht auf Loader Lock / Topologie-Deadlock)
-    //std::cout << "⏱️ [BIN-LOAD-SUBPROFILE] 2. Starte cl::Program Erzeugung..." << std::endl << std::flush;
-
     this->cl_program = cl::Program(info.cl_context, devices_vec, binaries, &binary_statuses, &error);
 
     auto t3 = std::chrono::high_resolution_clock::now();
-    //std::cout << "⏱️ [BIN-LOAD-SUBPROFILE] 3. cl::Program beendet | Fehler-Code: " << error
-    //          << " | Zeit für diesen Schritt: " << std::chrono::duration<double>(t3 - t2).count() << "s" << std::endl << std::flush;
 
     if (error || (binary_statuses.size() > 0 && binary_statuses[0] != CL_SUCCESS)) {
-      throw std::runtime_error("Fehler beim Laden der OpenCL-Binärdatei. Code: " + std::to_string(error));
+      throw std::runtime_error("Error loading OpenCL binary. Code: " + std::to_string(error));
     }
 
-    // 4. Der Build-Call (Formalität bei Binaries, sollte 0ms dauern)
-    //std::cout << "⏱️ [BIN-LOAD-SUBPROFILE] 4. Starte cl_program.build()..." << std::endl << std::flush;
 
     cl_program.build(devices_vec, "");
 
     auto t4 = std::chrono::high_resolution_clock::now();
-    //std::cout << "⏱️ [BIN-LOAD-SUBPROFILE] 5. cl_program.build() beendet | Zeit: "
-    //          << std::chrono::duration<double>(t4 - t3).count() << "s" << std::endl << std::flush;
 
     this->kernel_compiled = true;
-    //std::cout << "🚪 [BIN-LOAD-SUBPROFILE] >>> VERLASSE load_compiled_binary geordnet... <<<" << std::endl << std::flush;
 #ifdef OPENCLEAR_R_BUILD
-    // CRAN-konformes Leeren des R-Ausgabe-Puffers
+    // CRAN-compliant flushing of the R output buffer
     Rcpp::Rcout << std::flush;
     Rcpp::Rcerr << std::flush;
 #else
-    // Der originale Windows/Standalone-Pfad bleibt unangetastet
+    // The original Windows/Standalone path remains untouched
     #if defined(_WIN32)
         std::cout << std::flush; std::cerr << std::flush;
         fflush(stdout); fflush(stderr);
@@ -1144,61 +1127,40 @@ inline std::string get_build_options() const { return this->build_options_; }
 #endif
   }
   
-  // 💾 NATIVE BACKEND-METHODE FÜR DEN BYTESYNCHRONEN ELF/PTX-EXPORT
-  // 💾 NATIVE, UNZERSTÖRBARE BACKEND-METHODE FÜR DEN BINÄR-EXPORT
+  /** @brief Exports the compiled device machine code / SPIR-V binary from `cl_program` to `binary_path`. */
   inline void export_compiled_binary(const std::string& binary_path) {
     try {
-      // 🛡️ REPARATUR-WACHMACHER 1 FÜR WINDOWS: Pipe öffnen vor dem Treiber-Call
-      //std::cout << "💾 [EXPORT] Starte treibersicheren ELF-Export..." << std::endl << std::flush;
 
       size_t real_size = 0;
       cl_int err = clGetProgramInfo(this->cl_program(), CL_PROGRAM_BINARY_SIZES,
                                     sizeof(size_t), &real_size, NULL);
 
-      // 🛡️ REPARATUR-WACHMACHER 2 FÜR WINDOWS: Signal direkt nach der Größen-Ermittlung
-      //std::cout << "💾 [EXPORT] Groesse ermittelt: " << real_size << " Bytes. Allokiere Buffer..." << std::endl << std::flush;
-
       if (err != CL_SUCCESS || real_size == 0) {
-        //std::cerr << "⚠️ Warnung: Keine gueltigen Binaergroessen vom Treiber gemeldet! Code: " << err << std::endl;
+        //std::cerr << "Warning: No valid binary values ​​reported by the driver!Code: " << err << std::endl;
         return;
       }
 
       std::vector<unsigned char> raw_buffer(real_size);
       std::vector<unsigned char*> binaries_pointers = { raw_buffer.data() };
 
-      // 🛡️ REPARATUR-WACHMACHER 3 FÜR WINDOWS: Pipe unmittelbar vor dem Datenabruf wachhalten
-      //std::cout << "💾 [EXPORT] Rufe Maschinencode von Hardware ab..." << std::endl << std::flush;
 
       err = clGetProgramInfo(this->cl_program(), CL_PROGRAM_BINARIES,
                              sizeof(unsigned char*) * binaries_pointers.size(),
                              binaries_pointers.data(), NULL);
 
-      // 🛡️ REPARATUR-WACHMACHER 4 FÜR WINDOWS: Weckt die Rterm-Pipe unmittelbar vor dem Dateischreiben auf!
-      //std::cout << "💾 [EXPORT] Treiber-Buffer erfolgreich ausgelesen. Schreibe Datei..." << std::endl << std::flush;
-
       if (err == CL_SUCCESS) {
         std::ofstream out(binary_path, std::ios::binary | std::ios::out);
         out.write(reinterpret_cast<const char*>(raw_buffer.data()), real_size);
         out.close();
-
-        //std::cout << "💾 OpenCL-Binary erfolgreich exportiert: " << binary_path
-        //          << " (" << real_size << " Bytes)" << std::endl << std::flush;
       } else {
-        //std::cerr << "💥 Fehler beim Abrufen der Binaerdaten. Code: " << err << std::endl;
+        //std::cerr << "Error retrieving binary data. Code: " << err << std::endl;
       }
     }
     catch (const std::exception& e) {
-      //std::cerr << "💥 Exception im export_compiled_binary: " << e.what() << std::endl;
+      //std::cerr << "Exception in export_compiled_binary: " << e.what() << std::endl;
     }
   }
-#include <sys/stat.h> // 🎯 Zwingend oben einbinden für die Zeitstempel (stat)
-
-  // ...
-
-#include <sys/stat.h> // 🎯 WICHTIG: Muss ganz oben in opencl.hpp stehen!
-
-  // ...
-
+  /** @brief Loads a cached `.bin` if up to date, or invokes the external `ocl_compiler` CLI and loads the result. */
   inline void load_or_build_kernel() {
     std::string binary_path = this->get_binary_cache_path();
     std::string source_path = this->get_kernel_path();
@@ -1212,7 +1174,7 @@ inline std::string get_build_options() const { return this->build_options_; }
     bool binary_exists = check_file.good();
     check_file.close();
 
-    // 🎯 2. DER MAKE-ÄHNLICHE ZEITSTEMPEL-VERGLEICH (C++11 konform für macOS 10.12+)
+    // 2. DER MAKE-ÄHNLICHE ZEITSTEMPEL-VERGLEICH (C++11 konform für macOS 10.12+)
     bool source_is_newer = false;
     if (binary_exists && !source_path.empty()) {
 #ifdef _WIN32
@@ -1354,6 +1316,15 @@ inline std::string get_build_options() const { return this->build_options_; }
 
 };
 
+/**
+ * @ingroup cpp_api
+ * @brief Paired host and OpenCL device buffer with automatic zero-copy support on unified-memory devices.
+ *
+ * Typically instantiated as `Memory<real>` inside Rcpp interface snippets. On CPUs and integrated
+ * GPUs (`uses_ram == true`), fuses host and device allocations via `CL_MEM_USE_HOST_PTR`.
+ *
+ * @tparam T Element data type (e.g., `real`, `int`, `uint`).
+ */
 template<typename T> class Memory {
 private:
   ulong N = 0ull; // buffer length
@@ -1412,6 +1383,16 @@ private:
 public:
   T *x=nullptr, *y=nullptr, *z=nullptr, *w=nullptr; // host buffer auxiliary pointers for multi-dimensional array access (array of structures)
   T *s0=nullptr, *s1=nullptr, *s2=nullptr, *s3=nullptr, *s4=nullptr, *s5=nullptr, *s6=nullptr, *s7=nullptr, *s8=nullptr, *s9=nullptr, *sA=nullptr, *sB=nullptr, *sC=nullptr, *sD=nullptr, *sE=nullptr, *sF=nullptr;
+  /**
+   * @brief Allocates a paired host and/or device buffer initialized to `value`.
+   * @param device          Target OpenCL `Device` (pass `*device`).
+   * @param N               Number of elements per dimension.
+   * @param dimensions      Number of Structure-of-Arrays (SoA) dimensions (1 to 16, default 1).
+   * @param allocate_host   Whether to allocate host RAM buffer (default `true`).
+   * @param allocate_device Whether to allocate OpenCL device buffer (default `true`).
+   * @param value           Initial fill value (default `0`).
+   * @param allow_zero_copy Allow zero-copy `CL_MEM_USE_HOST_PTR` on CPUs/iGPUs (default `true`).
+   */
   inline Memory(Device& device, const ulong N, const uint dimensions=1u, const bool allocate_host=true, const bool allocate_device=true, const T value=(T)0, const bool allow_zero_copy=true) {
     if(!device.is_initialized()) print_error("No Device selected. Call Device constructor.");
     if(N*(ulong)dimensions==0ull) print_error("Memory size must be larger than 0.");
@@ -1421,6 +1402,13 @@ public:
     allocate_device_buffer(device, allocate_device, allow_zero_copy); // allocate device_buffer second
     reset(value);
   }
+  /**
+   * @brief Wraps an existing external host pointer (e.g., `REAL(r_vec)` or `INTEGER(r_vec)`) without copying host RAM.
+   * @param device      Target OpenCL `Device` (pass `*device`).
+   * @param N           Number of elements per dimension.
+   * @param dimensions  Number of SoA dimensions (1 to 16).
+   * @param host_buffer Pointer to externally managed host memory.
+   */
   inline Memory(Device& device, const ulong N, const uint dimensions, T* const host_buffer, const bool allocate_device=true, const bool allow_zero_copy=true) {
     if(!device.is_initialized()) print_error("No Device selected. Call Device constructor.");
     if(N*(ulong)dimensions==0ull) print_error("Memory size must be larger than 0.");
@@ -1513,24 +1501,32 @@ public:
     delete_device_buffer();
     delete_host_buffer();
   }
+  /** @brief Fills the host buffer with `value` and synchronizes it to the device. */
   inline void reset(const T value=(T)0) {
     //if(device_buffer_exists) cl_queue.enqueueFillBuffer(device_buffer, value, 0ull, capacity()); // faster than "write_to_device();"
     if(host_buffer_exists) std::fill(host_buffer, host_buffer+range(), value); // faster than "for(ulong i=0ull; i<range(); i++) host_buffer[i] = value;"
     write_to_device(); // enqueueFillBuffer is broken for large buffers on Nvidia GPUs!
     //if(device_buffer_exists) cl_queue.finish();
   }
+  /** @brief Returns the number of elements per dimension (`N`). */
   inline const ulong length() const { return N; }
+  /** @brief Returns the number of Structure-of-Arrays dimensions (`d`). */
   inline const uint dimensions() const { return d; }
+  /** @brief Returns the total number of elements across all dimensions (`N * d`). */
   inline const ulong range() const { return N*(ulong)d; }
+  /** @brief Returns the total buffer size in bytes (`N * d * sizeof(T)`). */
   inline const ulong capacity() const { return N*(ulong)d*sizeof(T); } // returns capacity of the buffer in Bytes
+  /** @brief Returns a raw pointer to the underlying host buffer. */
   inline T* const data() { return host_buffer; }
   inline const T* const data() const { return host_buffer; }
   inline T* const operator()() { return host_buffer; }
   inline const T* const operator()() const { return host_buffer; }
+  /** @brief Indexed element access to the host buffer (`0 <= i < N * d`). */
   inline T& operator[](const ulong i) { return host_buffer[i]; }
   inline const T& operator[](const ulong i) const { return host_buffer[i]; }
   inline const T operator()(const ulong i) const { return host_buffer[i]; }
   inline const T operator()(const ulong i, const uint dimension) const { return host_buffer[i+(ulong)dimension*N]; } // array of structures
+  /** @brief Copies the entire device buffer back to host RAM (no-op on zero-copy buffers). */
   inline void read_from_device(const bool blocking=true, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) {
     if(host_buffer_exists&&device_buffer_exists&&!is_zero_copy) {
 #ifdef _WIN32
@@ -1548,6 +1544,7 @@ public:
       cl_queue.enqueueReadBuffer(device_buffer, blocking, 0ull, capacity(), (void*)host_buffer, event_waitlist, event_returned);
     }
   }
+  /** @brief Copies the entire host buffer to device VRAM (no-op on zero-copy buffers). */
   inline void write_to_device(const bool blocking=true, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) {
     if(host_buffer_exists&&device_buffer_exists&&!is_zero_copy) {
 #ifdef _WIN32
@@ -1653,14 +1650,25 @@ public:
       if(blocking) cl_queue.finish();
     }
   }
+  /** @brief Asynchronously enqueues a non-blocking device-to-host transfer. */
   inline void enqueue_read_from_device(const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) { read_from_device(false, event_waitlist, event_returned); }
+  /** @brief Asynchronously enqueues a non-blocking host-to-device transfer. */
   inline void enqueue_write_to_device(const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) { write_to_device(false, event_waitlist, event_returned); }
   inline void enqueue_read_from_device(const ulong offset, const ulong length, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) { read_from_device(offset, length, false, event_waitlist, event_returned); }
   inline void enqueue_write_to_device(const ulong offset, const ulong length, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) { write_to_device(offset, length, false, event_waitlist, event_returned); }
+  /** @brief Blocks until all queued transfers on this buffer's command queue complete. */
   inline void finish_queue() { cl_queue.finish(); }
   inline const cl::Buffer& get_cl_buffer() const { return device_buffer; }
 };
 
+/**
+ * @ingroup cpp_api
+ * @brief Binds arguments and dispatches a compiled `__kernel` function on an OpenCL `Device`.
+ *
+ * Uses variadic templates to bind `Memory<T>` buffers and scalar arguments in order,
+ * automatically padding the 1D/2D global ND-range to multiples of `WORKGROUP_SIZE` (64)
+ * with safe `cl::NullRange` fallback for small grids (`N < workgroup_size`).
+ */
 class Kernel {
 private:
   ulong N = 0ull; // kernel range
@@ -1690,6 +1698,13 @@ private:
     link_parameters(starting_position+1u, parameters...);
   }
 public:
+  /**
+   * @brief Constructs a 1D kernel dispatch object and binds all kernel arguments.
+   * @param device     Target OpenCL `Device` (pass `*device`).
+   * @param N          Total number of 1D work-items.
+   * @param name       Name of the `__kernel` function in the `.cl` source.
+   * @param parameters Variadic list of `Memory<T>` buffers and scalar constants matching the kernel signature.
+   */
   template<class... T> inline Kernel(const Device& device, const ulong N, const string& name, const T&... parameters) { // accepts Memory<T> objects and fundamental data type constants
     if(!device.is_initialized()) print_error("No OpenCL Device selected. Call Device constructor.");
     this->name = name;
@@ -1714,7 +1729,11 @@ public:
   }
   inline Kernel() {} // default constructor
 
-
+  /**
+   * @brief Configures the 1D global and local ND-range execution grid.
+   * @param N              Total number of work-items.
+   * @param workgroup_size Local workgroup size (defaults to `WORKGROUP_SIZE = 64`).
+   */
   inline Kernel& set_ranges(const ulong N, const ulong workgroup_size=(ulong)WORKGROUP_SIZE) {
     this->N = N;
 
@@ -1730,6 +1749,12 @@ public:
     return *this;
   }
 
+  /**
+   * @brief Configures a 2D global and local ND-range execution grid.
+   * @param N              Grid extent along dimension 0 (`get_global_id(0)`).
+   * @param M              Grid extent along dimension 1 (`get_global_id(1)`).
+   * @param workgroup_size Local workgroup size (defaults to `WORKGROUP_SIZE = 64`).
+   */
   inline Kernel& set_ranges_2d(const ulong N, const ulong M, const ulong workgroup_size=(ulong)WORKGROUP_SIZE) {
     this->N = N;
     this->M = M;
@@ -1748,24 +1773,27 @@ public:
 
   inline const ulong range() const { return N; }
   inline uint get_number_of_parameters() const { return number_of_parameters; }
+  /** @brief Appends additional kernel arguments after the currently bound parameters. */
   template<class... T> inline Kernel& add_parameters(const T&... parameters) { // add parameters to the list of existing parameters
     link_parameters(number_of_parameters, parameters...); // expand variadic template to link kernel parameters
     return *this;
   }
+  /** @brief Updates one or more kernel arguments starting at `starting_position` (useful for ping-pong buffer swaps). */
   template<class... T> inline Kernel& set_parameters(const uint starting_position, const T&... parameters) { // set parameters starting at specified position
     link_parameters(starting_position, parameters...); // expand variadic template to link kernel parameters
     return *this;
   }
+  /** @brief Enqueues the kernel `t` times onto the command queue without blocking. */
   inline Kernel& enqueue_run(const uint t=1u, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) {
-    // 🎯 DYNAMISCHE WORKGROUP-RETTUNG FÜR ALTE MACS
-    // Wenn cl_range_local gesetzt ist, prüfen wir, ob die globalen Threads ein glattes Vielfaches sind.
-    // Falls nicht (oder falls global < lokal), zwingen wir den Treiber via cl::NullRange zur Auto-Aufteilung.
+    // dynamic workgroup rescue workaround on old macs
+    // If cl_range_local is set, we check whether the global threads are a smooth multiple.
+    // If not (or if global < local), we force the driver to auto-split via cl::NullRange.
     cl::NDRange actual_local = cl_range_local;
     if (cl_range_local.size() > 0 && cl_range_global.size() > 0) {
       size_t global_size = cl_range_global[0];
       size_t local_size = cl_range_local[0];
       if (global_size < local_size || (global_size % local_size != 0)) {
-        actual_local = cl::NullRange; // 🚀 Rettung für Mac & kleine Testmatrizen!
+        actual_local = cl::NullRange; // Rescue for Mac & small test matrices!
       }
     }
 
@@ -1774,11 +1802,13 @@ public:
     }
     return *this;
   }
+  /** @brief Enqueues the kernel `t` times and blocks until execution finishes. */
   inline Kernel& run(const uint t=1u, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) {
     enqueue_run(t, event_waitlist, event_returned);
     finish_queue();
     return *this;
   }
+  /** @brief Shorthand operator equivalent to `run(t)`. */
   inline Kernel& operator()(const uint t=1u, const vector<Event>* event_waitlist=nullptr, Event* event_returned=nullptr) {
     return run(t, event_waitlist, event_returned);
   }
