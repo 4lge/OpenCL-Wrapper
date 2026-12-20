@@ -822,7 +822,7 @@ try {
   inline std::string get_math_library_path() const {
     return this->math_library_path;
   }
-  /** @brief Returns the `.cl_cache/.../*.bin` path for the current device, precision, and RNG mode. */
+  /** @brief Returns the `.cl_cache/.../<cache_name>.bin` path for the current device, precision, and RNG mode. */
   inline std::string get_binary_cache_path() const {
     return this->binary_cache_path;
   }
