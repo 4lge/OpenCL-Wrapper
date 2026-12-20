@@ -1166,15 +1166,15 @@ try {
     std::string source_path = this->get_kernel_path();
 
     if (binary_path.empty()) {
-      throw std::runtime_error("💥 Fehler: Cache-Pfad konnte im Backend nicht ermittelt werden!");
+      throw std::runtime_error("Error: Cache path could not be determined in the backend!");
     }
 
-    // 1. Prüfen, ob das vorkompilierte Binary überhaupt existiert
+    // 1. Check whether the precompiled binary even exists
     std::ifstream check_file(binary_path, std::ios::binary);
     bool binary_exists = check_file.good();
     check_file.close();
 
-    // 2. DER MAKE-ÄHNLICHE ZEITSTEMPEL-VERGLEICH (C++11 konform für macOS 10.12+)
+    // 2. The make-like timestamp comparison (C++11 compliant for macOS 10.12+)
     bool source_is_newer = false;
     if (binary_exists && !source_path.empty()) {
 #ifdef _WIN32
@@ -1188,12 +1188,10 @@ try {
       int src_res = stat(source_path.c_str(), &stat_source);
       int bin_res = stat(binary_path.c_str(), &stat_binary);
 #endif
-      // Holt die Dateistatistiken (st_mtime = Letzte Modifikationszeit)
-
+      // Get the file statistics (st_mtime = last modification time)
       if (src_res == 0 && bin_res == 0) {
         if (stat_source.st_mtime > stat_binary.st_mtime) {
           source_is_newer = true;
-          //std::cout << "🔄 [MAKE-REBUILD] OpenCL-Quellcode wurde veraendert! Erwische veraltetes Binary..." << std::endl << std::flush;
         }
       }
       if (!source_is_newer && !this->math_library_path.empty()) {
@@ -1210,32 +1208,29 @@ try {
       }      
     }
 
-    // 🚀 INTELLIGENTE WARMSTART-WEICHE
+    // intelligent warm start switch
     if (binary_exists && !source_is_newer) {
-      //std::cout << "⏱️ [BACKEND] Vorkompiliertes, aktuelles Binary gefunden. Überspringe JIT..." << std::endl << std::flush;
       this->load_compiled_binary(binary_path);
     } else {
-      //std::cout << "⏱️ [BACKEND] Binary fehlt oder ist veraltet. Starte Standalone-Kompilierung..." << std::endl << std::flush;
-      // 🎯 SAUBERE TRENNUNG: Basis-Pfad holen und sicherstellen, dass er mit einem Slash endet
       std::string base_dir = this->kernel_path;
       if (!base_dir.empty() && base_dir.back() != '/' && base_dir.back() != '\\') {
         base_dir += "/";
       }
 
-      // Falls kernel_name leer ist, nutzen wir einen sicheren Default
+      // If kernel_name is empty, we use a safe default
       std::string k_name = this->kernel_name.empty() ? "kernel.cl" : this->kernel_name;
 
-      // 🎯 Hier werden Verzeichnis und Dateiname exakt zusammengeführt!
+      // The directory and file name are merged exactly here!
       std::string source_path = base_dir + k_name;
       std::string binary_path = this->get_binary_cache_path();
-      // Ordnerstruktur für den Cache rekursiv anlegen
+      // Create folder structure for the cache recursively
       std::string target_dir = binary_path.substr(0, binary_path.find_last_of("/\\"));
       native_mkdir_recursive(target_dir);
-      // Plattform-sichere Compiler-Befehlskette (cmd.exe safe)
+      // Platform-safe compiler command chain (cmd.exe safe)
       std::string full_compiler_cmd = "";
 #ifdef _WIN32
-      // Wenn der Pfad unter Windows der Default "./" oder leeres Verzeichnis ist,
-      // rufen wir die Exe direkt ohne Slashes auf, damit cmd.exe nicht stolpert!
+      // If the path under Windows is the default "./" or empty directory,
+      // let's call the exe directly without slashes so that cmd.exe doesn't stumble!
       if (this->compiler_path == "./" || this->compiler_path == "." || this->compiler_path.empty()) {
         full_compiler_cmd = this->compiler_binary;
       } else {
@@ -1246,25 +1241,25 @@ try {
         full_compiler_cmd += this->compiler_binary;
       }
 #else
-      // Linux und macOS nutzen weiterhin die universelle Slash-Verschmelzung
+      // Linux and macOS continue to use universal slash merging
       full_compiler_cmd = this->compiler_path;
       if (!full_compiler_cmd.empty() && full_compiler_cmd.back() != '/' && full_compiler_cmd.back() != '\\') {
         full_compiler_cmd += "/";
       }
       full_compiler_cmd += this->compiler_binary;
-      // 🎯 ERZWINGT EXECUTE-RECHTE (0755): Repariert fliegend die R-Check Umask-Sperren!
+      // Forces execute rights (0755): Repairs the R-Check Umask locks on the fly!
       chmod(full_compiler_cmd.c_str(), S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH);
 
 #endif
 
-      // 🎯 NUTZT DIE INTERNEN MEMBER-INDIZES: Vollkommen autonom und fehlerfrei!
+      // uses the internal member indices: completely autonomous and error-free!
       std::string compiler_cmd = full_compiler_cmd +
         " -k " + this->get_kernel_path() +
         " -i " + source_path +
         " -c ./.cl_cache" +
         " -p " + std::to_string(this->platform_idx) +
         " -d " + std::to_string(this->device_idx);
-      // 🎯 JETZT AKTIVIEREN: Wenn der Pfad zur Math-Library nicht leer ist, hängen wir das -l Flag an!
+      // Activate now: If the path to the math library is not empty, we append the -l flag!
       if (!this->math_library_path.empty()) {
         compiler_cmd += " -l " + this->math_library_path;
       }
@@ -1272,40 +1267,33 @@ try {
           compiler_cmd += " -o \"" + this->build_options_ + "\"";
       }
       
-      // =========================================================================
-      // 🏎️ DET TURBO-TUNNEL: Reiche das -f Flag bitscharf an den ocl_compiler weiter!
-      // =========================================================================
 #if defined(FP64_MODE) && FP64_MODE == 0
-      compiler_cmd += " -f"; // Zwingt den ocl_compiler via CLI in den Float-Modus!
+      compiler_cmd += " -f"; // Force the ocl_compiler via CLI into float mode!
 #endif
       
       println("🔄 [BACKEND-EXEC] " + compiler_cmd);// << std::endl << std::flush;
 #ifdef OPENCLEAR_R_BUILD
-      Rcpp::Rcout << "🔄 [CRITICAL-DEBUG] " << compiler_cmd << "\n";
+      Rcpp::Rcout << "🔄 [OPENCL COMPILER] " << compiler_cmd << "\n";
       Rcpp::Rcout << std::flush;
       #ifdef _WIN32
-          R_FlushConsole(); // Zwingt R unter Windows, JETZT den Bildschirm zu aktualisieren
+          R_FlushConsole(); // Forces R on Windows to refresh the screen NOW
       #endif
 #else
-      std::cout << "🔄 [CRITICAL-DEBUG] " << compiler_cmd << "\n" << std::flush;
+      std::cout << "🔄 [OPENCL COMPILER] " << compiler_cmd << "\n" << std::flush;
 #endif
       int status = std::system(compiler_cmd.c_str());
       if (status != 0) {
-        throw std::runtime_error("💥 Fehler: Der Standalone CLI-Compiler-Prozess lieferte einen Fehler-Code (" + std::to_string(status) + ")!");
+        throw std::runtime_error("Error: The standalone CLI compiler process returned an error code (" + std::to_string(status) + ")!");
       }
 
-      //std::cout << "💾 [BACKEND] Neues Binary erfolgreich erzeugt. Lade Code..." << std::endl << std::flush;
       this->load_compiled_binary(binary_path);
       
-      // 🚀 NEUE KONTROLLE: Sind wir unbeschadet zurückgekehrt?
-      //std::cout << "🎉 [BACKEND-JIT] >>> ZURÜCK IM AUFRUFER! load_compiled_binary erfolgreich überlebt. <<<" << std::endl << std::flush;
-      //std::cout << "🔍 [DEBUG-JIT] Status kernel_compiled: " << (this->kernel_compiled ? "TRUE" : "FALSE") << std::endl << std::flush;
 #ifdef OPENCLEAR_R_BUILD
-    // CRAN-konformes Leeren des R-Ausgabe-Puffers
+    // CRAN-compliant flushing of the R output buffer
     Rcpp::Rcout << std::flush;
     Rcpp::Rcerr << std::flush;
 #else
-    // Der originale Windows/Standalone-Pfad bleibt unangetastet
+    // The original Windows/Standalone path remains untouched
     #if defined(_WIN32)
         std::cout << std::flush; std::cerr << std::flush;
         fflush(stdout); fflush(stderr);
